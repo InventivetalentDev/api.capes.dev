@@ -56,6 +56,7 @@ export const CapeSchema: Schema<ICapeDocument, ICapeModel> = new Schema({
     width: Number,
     height: Number,
     cdn: String,
+    imageExpired: Boolean,
     extraData: Schema.Types.Mixed
 });
 

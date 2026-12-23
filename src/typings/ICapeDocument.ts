@@ -29,6 +29,8 @@ export interface ICape {
     height: number;
 
     cdn?: string;
+    // set once the image has been deleted from the cdn, see ImageExpiry
+    imageExpired?: boolean;
 
     extraData?: Record<string, any>;
 }

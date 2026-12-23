@@ -62,6 +62,9 @@ components:
         imageHash:
           type: string
           description: Hash of the source cape image
+        imageExpired:
+          type: boolean
+          description: Only present (and true) if the stored image was deleted because the cape hasn't been loaded for a long time. `imageUrl` is null and `imageUrls` has no links in that case. Loading the cape again restores the image if the player still uses it
         capeUrl:
           type: string
           description: Direct link to get information about this cape, see [/get/{hash}](#/cape/getCapeByHash)
@@ -76,12 +79,12 @@ components:
       properties:
         base:
           type: object
-          description: Base image links, defaults to animated version if applicable - always present if the cape exists
+          description: Base image links, defaults to animated version if applicable - always present if the cape exists and its image hasn't expired
           allOf:
             - $ref: '#/components/schemas/ImageVariantUrls'
         still:
           type: object
-          description: Forced static versions of possibly animated capes - always present if the cape exists
+          description: Forced static versions of possibly animated capes - always present if the cape exists and its image hasn't expired
           allOf:
             - $ref: '#/components/schemas/ImageVariantUrls'
         animated:

@@ -13,6 +13,7 @@ import { info, warn } from "./util/colors";
 import { CapeError } from "./typings/CapeError";
 import { statsRoute, getRoute, imgRoute, typesRoute, loadRoute, historyRoute } from "./routes";
 import connectToMongo from "./database";
+import { ImageExpiry } from "./ImageExpiry";
 import * as bodyParser from "body-parser";
 import { Puller } from "express-git-puller";
 
@@ -96,6 +97,7 @@ async function init() {
     {
         console.log("Connecting to database")
         await connectToMongo(config);
+        ImageExpiry.start();
     }
 
     {
