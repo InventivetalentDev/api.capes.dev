@@ -21,6 +21,7 @@ import exp = require("constants");
 import { Buffer } from "node:buffer";
 import * as FormData from "form-data";
 import { Requests } from "./Requests";
+import { ImageGuard } from "./ImageGuard";
 
 const config = getConfig();
 
@@ -105,13 +106,14 @@ export class CapeHandler {
 
         const extraData: Record<string, string> = {};
         const loadedCape = await loader.fetchCape(user.name, user.uuid, extraData);
-        const time = Math.floor(Date.now() / 1000);
         const imageHash = loadedCape ? hasha(loadedCape) : HAS_NO_CAPE;
+        return ImageGuard.load(imageHash, () => this.saveCape(type, user, loader, existingCape, loadedCape, imageHash, extraData));
+    }
+
+    private static async saveCape(type: CapeType, user: User, loader: CapeLoader, existingCape: Maybe<ICape>, loadedCape: Maybe<Buffer>, imageHash: string, extraData: Record<string, string>): Promise<LoadedCapeInfo> {
+        const time = Math.floor(Date.now() / 1000);
         if (existingCape && imageHash === existingCape.imageHash) {
             console.log(debug(`Updating time of existing ${ type } cape for ${ user.uuid } (${ existingCape.hash })`));
-            if (loadedCape && existingCape.imageExpired) {
-                await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, bufferImageSize(loadedCape));
-            }
             const set: Partial<ICape> = {
                 time: time
             };
@@ -129,12 +131,19 @@ export class CapeHandler {
                 set.views = 2;
             }
             const updatedCape = await Cape.findOneAndUpdate({hash: existingCape.hash}, update, {new: true}).lean<ICape>().exec();
+            // existingCape was read before fetching the image, which may have expired since then
+            if (loadedCape && updatedCape?.imageExpired) {
+                const {uploaded} = await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, bufferImageSize(loadedCape));
+                if (uploaded) {
+                    delete updatedCape.imageExpired;
+                }
+            }
             return {
                 cape: Caching.cacheCape(updatedCape || {...existingCape, ...set}),
                 changed: false
             };
         } else {
-            const capeHash = this.capeHash(imageHash, user.uuid, type, time);
+            const capeHash = this.capeHash(imageHash, user.uuid!, type, time);
             const capeSizeAndType = loadedCape ? bufferImageSize(loadedCape) : {width: 0, height: 0, type: ""};
 
             console.log(info(`Saving new ${ type } cape for ${ user.name } (${ capeHash } ${ capeSizeAndType.width }x${ capeSizeAndType.height })`));
@@ -143,9 +152,9 @@ export class CapeHandler {
                 : {cdn: undefined, uploaded: true, animationFrames: -1, frameDelay: -1};
             const cape = new Cape(<ICapeDocument>{
                 hash: capeHash,
-                player: user.uuid.toLowerCase(),
+                player: user.uuid!.toLowerCase(),
                 playerName: user.name,
-                lowerPlayerName: user.name.toLowerCase(),
+                lowerPlayerName: user.name!.toLowerCase(),
                 type: type,
                 time: time,
                 firstTime: time,
@@ -155,7 +164,7 @@ export class CapeHandler {
                 height: capeSizeAndType.height || 0,
                 cdn: cdn
             });
-            if (!uploaded) {
+            if (!uploaded && !await this.isImageStored(imageHash, animationFrames > 0)) {
                 // makes the next load try the upload again
                 cape.imageExpired = true;
             }
@@ -203,8 +212,21 @@ export class CapeHandler {
                 restored.animated = {$ne: true};
             }
             await Cape.updateMany(restored, {$unset: {imageExpired: 1}}).exec();
+            Caching.invalidateCapeImageInfo(imageHash);
         }
         return {cdn: cdnUpload || undefined, uploaded: uploaded, animationFrames: animationFrames, frameDelay: frameDelay};
+    }
+
+    /**
+     * Whether another cape has already stored the image. Without cdn, its upload may have failed.
+     */
+    private static async isImageStored(imageHash: string, animated: boolean): Promise<boolean> {
+        const query: any = {imageHash: imageHash, cdn: "cloudflare", imageExpired: {$ne: true}};
+        if (animated) {
+            // capes that aren't animated only store the base image
+            query.animated = true;
+        }
+        return !!await Cape.exists(query).exec();
     }
 
     /**

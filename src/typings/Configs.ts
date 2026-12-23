@@ -60,13 +60,20 @@ function int(value: string | undefined): number | undefined {
 function expiryDays(value: string | undefined): ImageExpiryConfig["days"] {
     const days: ImageExpiryConfig["days"] = {};
     for (const entry of value ? value.split(",") : []) {
-        const [type, typeDays] = entry.trim().split(":");
-        if (!Object.values(CapeType).includes(type as CapeType) || !/^[1-9]\d*$/.test(typeDays)) {
+        const [type, typeDays, ...rest] = entry.trim().split(":");
+        if (!Object.values(CapeType).includes(type as CapeType) || !/^[1-9]\d*$/.test(typeDays) || rest.length > 0) {
             throw new Error(`Invalid IMAGE_EXPIRY_DAYS entry "${ entry }"`);
         }
         days[type as CapeType] = parseInt(typeDays);
     }
     return days;
+}
+
+function expiryDeleteLimit(value: string | undefined): number {
+    if (value && !/^\d+$/.test(value)) {
+        throw new Error(`Invalid IMAGE_EXPIRY_DELETE_LIMIT "${ value }"`);
+    }
+    return int(value) || 0;
 }
 
 function loadConfig(env: NodeJS.ProcessEnv): CapesConfig {
@@ -83,7 +90,7 @@ function loadConfig(env: NodeJS.ProcessEnv): CapesConfig {
         },
         imageExpiry: {
             days: expiryDays(env.IMAGE_EXPIRY_DAYS),
-            deleteLimit: int(env.IMAGE_EXPIRY_DELETE_LIMIT) || 0
+            deleteLimit: expiryDeleteLimit(env.IMAGE_EXPIRY_DELETE_LIMIT)
         },
         // unset fields fall back to the influx client's defaults (http://127.0.0.1:8086)
         metrics: {

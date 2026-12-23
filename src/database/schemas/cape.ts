@@ -65,6 +65,9 @@ export const CapeSchema: Schema<ICapeDocument, ICapeModel> = new Schema({
 CapeSchema.index({ player: 1, type: 1, time: -1 });
 CapeSchema.index({ lowerPlayerName: 1, type: 1, time: -1 });
 CapeSchema.index({ type: 1, imageHash: 1 });
+// only contains expired capes, so restoring an image doesn't read every cape that shares it.
+// Named because the default name is taken by the full imageHash index
+CapeSchema.index({ imageHash: 1 }, { name: "expiredImageHash", partialFilterExpression: { imageExpired: true } });
 
 
 CapeSchema.statics.findByHash = function (hash: string): Promise<Maybe<ICape>> {

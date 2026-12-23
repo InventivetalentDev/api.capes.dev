@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/node";
 import { Cape } from "./database/schemas/cape";
+import { Caching } from "./Caching";
+import { ImageGuard } from "./ImageGuard";
 import { Requests } from "./Requests";
 import { getConfig } from "./typings/Configs";
 import { CapeType } from "./typings/CapeType";
@@ -18,6 +20,8 @@ const DRY_RUN_DAYS = [30, 90, 180];
 // 20 images (up to 40 requests) every 250ms stays below the limit of 200 requests per second and batch token
 const BATCH_SIZE = 20;
 const BATCH_INTERVAL_MILLIS = 250;
+
+const DELETE_RETRY_MILLIS = 1000;
 
 const BATCH_TOKEN_MIN_REMAINING_MILLIS = 60 * 1000;
 
@@ -38,8 +42,9 @@ export class ImageExpiry {
             return;
         }
         const run = () => this.run().catch(e => {
-            console.warn(warn("Image expiry failed"));
-            console.warn(e);
+            // don't log the error itself, request errors contain the api token
+            const request = e.config ? ` (${ e.config.method } ${ e.config.url })` : "";
+            console.warn(warn(`Image expiry failed: ${ e.message }${ request }`));
             Sentry.captureException(e);
         });
         setInterval(run, RUN_INTERVAL_MILLIS);
@@ -136,7 +141,7 @@ export class ImageExpiry {
             const start = Date.now();
             const token = await this.getBatchToken();
             const results = await Promise.allSettled(batch.map(async image => {
-                const result = await this.deleteImage(image, cutoffs, token);
+                const result = await ImageGuard.delete(image._id, () => this.deleteImage(image, cutoffs, token));
                 if (result === "deleted") deleted++;
                 if (result === "missing") missing++;
             }));
@@ -197,17 +202,19 @@ export class ImageExpiry {
     }
 
     /**
-     * Called after deleting and regardless of the cape's time: a load during the deletion
-     * can't clear the mark, so the image is uploaded again on a later load
+     * Marks every cape with the image, so whichever is loaded next uploads it again
      */
     private static async markExpired(imageHash: string): Promise<void> {
         await Cape.updateMany({imageHash: imageHash}, {$set: {imageExpired: true}}).exec();
+        Caching.invalidateCapeImageInfo(imageHash);
     }
 
     /**
+     * Retries once, since a failed request may still have deleted the image. In that case the retry gets a 404.
+     *
      * @returns false if the image doesn't exist
      */
-    private static async deleteFromCloudflare(id: string, token: string): Promise<boolean> {
+    private static async deleteFromCloudflare(id: string, token: string, retry: boolean = true): Promise<boolean> {
         try {
             await Requests.axiosInstance.request({
                 method: "DELETE",
@@ -220,6 +227,10 @@ export class ImageExpiry {
         } catch (e) {
             if (e.response?.status === 404) {
                 return false;
+            }
+            if (retry) {
+                await new Promise(resolve => setTimeout(resolve, DELETE_RETRY_MILLIS));
+                return this.deleteFromCloudflare(id, token, false);
             }
             throw e;
         }
