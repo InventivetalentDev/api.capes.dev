@@ -182,11 +182,26 @@ export class ImageExpiry {
         if (image.animated) {
             await this.deleteFromCloudflare(`capes/${ imageHash }_animated`, token);
         }
-        const deleted = await this.deleteFromCloudflare(`capes/${ imageHash }`, token);
-        // Marked after deleting, regardless of the cape's time: a load during the deletion
-        // can't clear the mark, so the image is uploaded again on the load after that
-        await Cape.updateMany({imageHash: imageHash}, {$set: {imageExpired: true}}).exec();
+        let deleted;
+        try {
+            deleted = await this.deleteFromCloudflare(`capes/${ imageHash }`, token);
+        } catch (e) {
+            if (image.animated) {
+                // the animation is already gone, so the capes need a new upload even though the base image is left
+                await this.markExpired(imageHash);
+            }
+            throw e;
+        }
+        await this.markExpired(imageHash);
         return deleted ? "deleted" : "missing";
+    }
+
+    /**
+     * Called after deleting and regardless of the cape's time: a load during the deletion
+     * can't clear the mark, so the image is uploaded again on a later load
+     */
+    private static async markExpired(imageHash: string): Promise<void> {
+        await Cape.updateMany({imageHash: imageHash}, {$set: {imageExpired: true}}).exec();
     }
 
     /**

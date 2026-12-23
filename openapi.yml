@@ -64,12 +64,13 @@ components:
           description: Hash of the source cape image
         imageExpired:
           type: boolean
-          description: Only present (and true) if the stored image was deleted because the cape hasn't been loaded for a long time. `imageUrl` is null and `imageUrls` has no links in that case. Loading the cape again restores the image if the player still uses it
+          description: Only present (and true) if the image isn't stored, usually because it was deleted after the cape hadn't been loaded for a long time. `imageUrl` is null and `imageUrls` has no links in that case. Loading the cape again restores the image if the player still uses it
         capeUrl:
           type: string
           description: Direct link to get information about this cape, see [/get/{hash}](#/cape/getCapeByHash)
         imageUrl:
           type: string
+          nullable: true
           description: Direct link to the cached cape source image, see [/img/{imageHash}](#/image/getImageByHash)
         imageUrls:
           $ref: '#/components/schemas/ImageUrls'

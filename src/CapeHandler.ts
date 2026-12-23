@@ -138,10 +138,9 @@ export class CapeHandler {
             const capeSizeAndType = loadedCape ? bufferImageSize(loadedCape) : {width: 0, height: 0, type: ""};
 
             console.log(info(`Saving new ${ type } cape for ${ user.name } (${ capeHash } ${ capeSizeAndType.width }x${ capeSizeAndType.height })`));
-            const frameDelay = await loader.frameDelay(user.uuid, user.name);
-            const {cdn, animationFrames} = loadedCape
+            const {cdn, uploaded, animationFrames, frameDelay} = loadedCape
                 ? await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, capeSizeAndType)
-                : {cdn: undefined, animationFrames: -1};
+                : {cdn: undefined, uploaded: true, animationFrames: -1, frameDelay: -1};
             const cape = new Cape(<ICapeDocument>{
                 hash: capeHash,
                 player: user.uuid.toLowerCase(),
@@ -156,6 +155,10 @@ export class CapeHandler {
                 height: capeSizeAndType.height || 0,
                 cdn: cdn
             });
+            if (!uploaded) {
+                // makes the next load try the upload again
+                cape.imageExpired = true;
+            }
             if (animationFrames > 0) {
                 cape.animationFrames = animationFrames;
                 cape.frameDelay = frameDelay;
@@ -173,29 +176,35 @@ export class CapeHandler {
 
     /**
      * Uploads the base image and, for animated capes, the animation.
-     * Once both are stored, capes sharing the image are no longer marked as expired.
+     * Once they are stored, capes sharing them are no longer marked as expired.
      */
-    private static async uploadCapeImages(imageHash: string, type: CapeType, user: User, loader: CapeLoader, image: Buffer, size: Size): Promise<{ cdn?: string, animationFrames: number }> {
+    private static async uploadCapeImages(imageHash: string, type: CapeType, user: User, loader: CapeLoader, image: Buffer, size: Size): Promise<{ cdn?: string, uploaded: boolean, animationFrames: number, frameDelay: number }> {
         let animationFrames = -1;
         console.log(debug(`Uploading base ${ imageHash }...`));
         const cdnUpload = await this.uploadImage(imageHash, type, image, undefined, {type: type});
         console.log(debug(`Uploaded base ${ imageHash } to ${ cdnUpload }`));
         let animatedUploaded = true;
+        const frameDelay = await loader.frameDelay(user.uuid, user.name);
         const isAnimated = loader.supportsAnimation && await loader.isAnimated(size.width, size.height, user.uuid!, user.name!);
         const coordinates = await loader.coordinates(isAnimated, user.uuid, user.name);
         const aspectRatio = await loader.aspectRatio(isAnimated, user.uuid, user.name);
         const dynamicCoordinates = loader.dynamicCoordinates;
         if (isAnimated) {
             console.log(debug(`Type supports animation, handling animated cape`));
-            const frameDelay = await loader.frameDelay(user.uuid, user.name);
             animatedUploaded = await this.handleAnimatedCape(imageHash, type, aspectRatio, dynamicCoordinates, size, frameDelay, coordinates, image, frames => {
                 animationFrames = frames;
             })
         }
-        if (cdnUpload && animatedUploaded) {
-            await Cape.updateMany({imageHash: imageHash, imageExpired: true}, {$unset: {imageExpired: 1}}).exec();
+        const uploaded = !!cdnUpload && animatedUploaded;
+        if (uploaded) {
+            const restored: any = {imageHash: imageHash, imageExpired: true};
+            if (animationFrames <= 0) {
+                // the same image can be animated for another type, which still needs its animation
+                restored.animated = {$ne: true};
+            }
+            await Cape.updateMany(restored, {$unset: {imageExpired: 1}}).exec();
         }
-        return {cdn: cdnUpload || undefined, animationFrames: animationFrames};
+        return {cdn: cdnUpload || undefined, uploaded: uploaded, animationFrames: animationFrames, frameDelay: frameDelay};
     }
 
     /**
