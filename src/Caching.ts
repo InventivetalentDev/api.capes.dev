@@ -114,7 +114,7 @@ export class Caching {
     protected static readonly capeImageCache: AsyncLoadingCache<string, CapeImageInfo> = Caches.builder()
         .expireAfterWrite(Time.minutes(10))
         .expirationInterval(Time.minutes(1))
-        .buildAsync<string, CapeImageInfo>(imageHash => Cape.findOne({imageHash: imageHash}, "-_id hash imageHash type width height extension animated cdn")
+        .buildAsync<string, CapeImageInfo>(imageHash => Cape.findOne({imageHash: imageHash, imageExpired: {$ne: true}}, "-_id hash imageHash type width height extension animated cdn")
             .lean<CapeImageInfo>().exec().then(cape => cape || undefined));
 
     /// REQUESTS
@@ -159,6 +159,10 @@ export class Caching {
 
     public static getCapeImageInfo(imageHash: string): Promise<Maybe<CapeImageInfo>> {
         return this.capeImageCache.get(imageHash);
+    }
+
+    public static invalidateCapeImageInfo(imageHash: string): void {
+        this.capeImageCache.invalidate(imageHash);
     }
 
 }

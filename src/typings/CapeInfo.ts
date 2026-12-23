@@ -30,6 +30,7 @@ export interface CapeInfo {
     exists: boolean;
     changed?: boolean;
     imageHash: string | null;
+    imageExpired?: boolean;
 
     capeUrl: string | null;
     imageUrl: string | null;
