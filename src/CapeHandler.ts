@@ -133,8 +133,8 @@ export class CapeHandler {
             const updatedCape = await Cape.findOneAndUpdate({hash: existingCape.hash}, update, {new: true}).lean<ICape>().exec();
             // existingCape was read before fetching the image, which may have expired since then
             if (loadedCape && updatedCape?.imageExpired) {
-                const {uploaded} = await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, bufferImageSize(loadedCape));
-                if (uploaded) {
+                const {uploaded, animationFrames} = await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, bufferImageSize(loadedCape));
+                if (uploaded && (animationFrames > 0 || !updatedCape.animated)) {
                     delete updatedCape.imageExpired;
                 }
             }
@@ -211,7 +211,7 @@ export class CapeHandler {
                 // the same image can be animated for another type, which still needs its animation
                 restored.animated = {$ne: true};
             }
-            await Cape.updateMany(restored, {$unset: {imageExpired: 1}}).exec();
+            await Cape.updateMany(restored, {$unset: {imageExpired: 1}, $set: {cdn: cdnUpload}}).exec();
             Caching.invalidateCapeImageInfo(imageHash);
         }
         return {cdn: cdnUpload || undefined, uploaded: uploaded, animationFrames: animationFrames, frameDelay: frameDelay};

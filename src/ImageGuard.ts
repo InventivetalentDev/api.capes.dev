@@ -28,10 +28,10 @@ export class ImageGuard {
     }
 
     /**
-     * @returns undefined without deleting if the image is being loaded
+     * @returns undefined without deleting if the image is being loaded or already being deleted
      */
     static async delete<T>(imageHash: string, del: () => Promise<T>): Promise<T | undefined> {
-        if (this.loading.has(imageHash)) {
+        if (this.loading.has(imageHash) || this.deleting.has(imageHash)) {
             return undefined;
         }
         const deletion = del();
