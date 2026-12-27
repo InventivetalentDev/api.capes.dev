@@ -60,10 +60,11 @@ export const CapeSchema: Schema<ICapeDocument, ICapeModel> = new Schema({
 });
 
 // player/lowerPlayerName + type + time serve the latest-cape and history lookups without an in-memory sort,
-// type + imageHash lets the stats count capes per type from the index alone
+// type + imageHash lets the stats count capes per type from the index alone,
+// player after that does the same for counting the players of an image
 CapeSchema.index({ player: 1, type: 1, time: -1 });
 CapeSchema.index({ lowerPlayerName: 1, type: 1, time: -1 });
-CapeSchema.index({ type: 1, imageHash: 1 });
+CapeSchema.index({ type: 1, imageHash: 1, player: 1 });
 
 
 CapeSchema.statics.findByHash = function (hash: string): Promise<Maybe<ICape>> {

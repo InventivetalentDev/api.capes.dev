@@ -21,6 +21,7 @@ import exp = require("constants");
 import { Buffer } from "node:buffer";
 import * as FormData from "form-data";
 import { Requests } from "./Requests";
+import { PopularCape } from "./typings/PopularCape";
 
 const config = getConfig();
 
@@ -324,17 +325,19 @@ export class CapeHandler {
         let usePublic = true;
         if (transform) {
             // trim format: top;right;bottom;left
-            const coordinates = await LOADERS[cape.type].coordinates();
+            const coordinates = await LOADERS[cape.type].coordinates(cape.animated);
             if (coordinates[transform]) {
+                // the animated image is stored as a gif with the size of a single frame
+                const frameHeight = this.frameHeight(cape);
                 let [left, top, width, height] = coordinates[transform];
 
-                top = Math.max(0, Math.round(cape.height * top));
+                top = Math.max(0, Math.round(frameHeight * top));
                 left = Math.max(0, Math.round(cape.width * left));
                 width = Math.min(cape.width, Math.max(1, Math.round(cape.width * width)));
-                height = Math.min(cape.height, Math.max(1, Math.round(cape.height * height)));
+                height = Math.min(frameHeight, Math.max(1, Math.round(frameHeight * height)));
 
                 const right = Math.max(0, cape.width - left - width);
-                const bottom = Math.max(0, cape.height - top - height);
+                const bottom = Math.max(0, frameHeight - top - height);
 
                 url += `/trim=${ top };${ right };${ bottom };${ left }`;
                 usePublic = false;
@@ -356,6 +359,33 @@ export class CapeHandler {
         return url;
     }
 
+    static frameHeight(cape: Pick<ICape, "height" | "animated" | "animationFrames">): number {
+        return cape.animated ? Math.floor(cape.height / cape.animationFrames!) : cape.height;
+    }
+
+    /**
+     * Links straight to the cdn, since a gallery page would run into the rate limit of /img
+     */
+    static async makePopularCape(cape: ICape, players: number): Promise<PopularCape> {
+        const popular: PopularCape = {
+            type: cape.type,
+            imageHash: cape.imageHash,
+            players: players,
+            animated: !!cape.animated,
+            width: cape.width,
+            height: this.frameHeight(cape),
+            imageUrl: "https://api.capes.dev/img/" + cape.imageHash,
+            imageUrls: {
+                still: {front: (await this.findCloudflareCapeImageUrl(cape, "front", true))!},
+                animated: {}
+            }
+        };
+        if (cape.animated) {
+            popular.imageUrls.animated.front = await this.findCloudflareCapeImageUrl(cape, "front", false, true);
+        }
+        return popular;
+    }
+
     static capeHash(imageHash: string, uuid: string, type: CapeType, time: number) {
         let content = type + "_" + uuid + "_" + imageHash + "_" + time;
         return crypto.createHash("sha1").update(content).digest("hex");
@@ -372,7 +402,7 @@ export class CapeHandler {
             time: cape.time,
             width: cape.width,
             fullWidth: cape.width,
-            height: cape.animated ? Math.floor(cape.height / cape.animationFrames!) : cape.height,
+            height: this.frameHeight(cape),
             fullHeight: cape.height,
             extension: cape.extension,
             animated: cape.animated,

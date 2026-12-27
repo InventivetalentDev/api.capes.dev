@@ -1,0 +1,84 @@
+import * as Sentry from "@sentry/node";
+import { CapeHandler } from "./CapeHandler";
+import { Cape } from "./database/schemas/cape";
+import { CapeType } from "./typings/CapeType";
+import { ICape } from "./typings/ICapeDocument";
+import { PopularCape } from "./typings/PopularCape";
+import { HAS_NO_CAPE, Maybe } from "./util";
+
+export const MIN_PLAYERS = 20;
+
+const REFRESH_INTERVAL = 6 * 60 * 60 * 1000;
+
+// images providers serve to players who don't have a cape
+const PLACEHOLDER_IMAGES = [
+    // labymod
+    "d4b498a2be1e8b16973e63455861171f6d3d8db08fa2b047dab18def51ad1afbee16403778105aea336a9db66b7ef26ada7476eadaf11db945217d2949fb0c86"
+];
+
+/**
+ * Capes that at least MIN_PLAYERS different players have been recorded with, now or in the past
+ */
+export class PopularCapes {
+
+    private static capes: Maybe<PopularCape[]>;
+    private static refreshing = false;
+
+    static start(): void {
+        setInterval(() => this.refresh(), REFRESH_INTERVAL);
+        this.refresh();
+    }
+
+    /**
+     * Sorted by number of players, undefined until the first refresh is done
+     */
+    static get(): Maybe<PopularCape[]> {
+        return this.capes;
+    }
+
+    private static async refresh(): Promise<void> {
+        if (this.refreshing) return;
+        this.refreshing = true;
+        try {
+            // resolves once the indexes are built, without them the queries would read every cape document
+            await Cape.init();
+            const start = Date.now();
+            this.capes = await this.query();
+            console.log(`popular capes query found ${ this.capes.length } capes, took ${ (Date.now() - start) / 1000 }s`);
+        } catch (e) {
+            console.warn(e);
+            Sentry.captureException(e);
+        } finally {
+            this.refreshing = false;
+        }
+    }
+
+    private static async query(): Promise<PopularCape[]> {
+        // A player can have many records of the same image, so this only narrows down which images to count players for
+        const candidates: { _id: { type: CapeType, imageHash: string } }[] = await Cape.aggregate([
+            {$match: {type: {$in: Object.values(CapeType)}, imageHash: {$nin: [HAS_NO_CAPE, ...PLACEHOLDER_IMAGES]}}},
+            {$group: {_id: {type: "$type", imageHash: "$imageHash"}, records: {$sum: 1}}},
+            {$match: {records: {$gte: MIN_PLAYERS}}},
+            {$project: {_id: 1}}
+        ])
+            // mongo otherwise picks the imageHash index, which has no type and so has to read every document
+            .hint({type: 1, imageHash: 1, player: 1})
+            .allowDiskUse(true).exec();
+
+        const capes: PopularCape[] = [];
+        // one at a time to keep the load on the database low
+        for (const {_id: image} of candidates) {
+            const [result] = await Cape.aggregate<{ players: number }>([
+                {$match: image},
+                {$group: {_id: "$player"}},
+                {$count: "players"}
+            ]).allowDiskUse(true).exec();
+            if (!result || result.players < MIN_PLAYERS) continue;
+            const cape = await Cape.findOne(image).lean<ICape>().exec();
+            if (!cape) continue;
+            capes.push(await CapeHandler.makePopularCape(cape, result.players));
+        }
+        return capes.sort((a, b) => b.players - a.players);
+    }
+
+}

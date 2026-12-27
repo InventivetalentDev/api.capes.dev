@@ -72,7 +72,7 @@ export default class TlauncherCapeLoader extends CapeLoader {
 
     async coordinates(isAnimated: boolean = false, uuid?: string, name?: string): Promise<Transforms> {
         if (isAnimated) {
-            let data = await this.getCapeData(name!);
+            let data = name ? await this.getCapeData(name) : undefined;
             if (data && data.CAPE?.capeHeight) {
                 return {
                     front: [16 / 352, 16 / data.CAPE?.capeHeight, 160 / 352, 256 / data.CAPE?.capeHeight]
