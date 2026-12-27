@@ -90,9 +90,6 @@ export class Caching {
                 }
                 const body = response.data as ProfileResponse;
                 return body.properties[0] as ProfileProperty;
-            }).catch(err => {
-                captureUpstreamError(err, "cache:userProfile");
-                return undefined;
             });
         });
 
@@ -120,8 +117,12 @@ export class Caching {
     /// REQUESTS
 
     // only pass plain, JSON-serializable configs - the cache key is the serialized request
-    public static loadCape(request: AxiosRequestConfig): Promise<Maybe<AxiosResponse>> {
-        return this.capeLoadCache.get(JSON.stringify(request));
+    public static async loadCape(request: AxiosRequestConfig): Promise<AxiosResponse> {
+        const response = await this.capeLoadCache.get(JSON.stringify(request));
+        if (!response) {
+            throw new Error("no response");
+        }
+        return response;
     }
 
     public static getUserByName(name: string): Promise<Maybe<User>> {
@@ -140,7 +141,7 @@ export class Caching {
         }
     }
 
-    // resolves undefined when the profile lookup failed - callers must check
+    // resolves undefined when there is no profile, rejects when the lookup failed
     public static getUserProfile(uuid: string): Promise<Maybe<ProfileProperty>> {
         return this.userProfileCache.get(uuid);
     }

@@ -5,6 +5,7 @@ import { captureUpstreamError } from "../util/sentry";
 import { Coordinates, Transforms } from "../typings";
 import { debug } from "../util/colors";
 import { Caching } from "../Caching";
+import { CapeError, CapeErrorCode } from "../typings/CapeError";
 
 export abstract class CapeLoader {
 
@@ -12,29 +13,33 @@ export abstract class CapeLoader {
         console.log(debug(`Registered ${ type } cape loader in ${ (<any>this).constructor.name }`));
     }
 
+    /**
+     * @returns undefined if the player has no cape
+     * @throws CapeError with LOAD_FAILED if the provider couldn't tell, e.g. because the request failed
+     */
     abstract fetchCape(name: string, uuid: string, extraData: Record<string, string>): Promise<Maybe<Buffer>>;
 
     async loadCapeImage(request: AxiosRequestConfig): Promise<Maybe<Buffer>> {
         request.responseType = "arraybuffer";
         return Caching.loadCape(request)
             .then(response => {
-                if (!response) {
-                    return undefined;
-                }
                 if (response.data.length <= 0) {
                     return undefined;
                 }
                 return Buffer.from(response.data, "binary");
             })
-            .catch(err => {
-                if (err.response) {
-                    if (err.response.status === 404) {
-                        return undefined;
-                    }
-                }
-                captureUpstreamError(err, `cape:${ this.type }`);
-                return undefined;
-            })
+            .catch(err => this.handleRequestError(err))
+    }
+
+    /**
+     * Providers answer 404 for players without a cape, any other error is a failed load
+     */
+    protected handleRequestError(err: any, source: string = `cape:${ this.type }`): undefined {
+        if (err.response?.status === 404) {
+            return undefined;
+        }
+        captureUpstreamError(err, source);
+        throw new CapeError(CapeErrorCode.LOAD_FAILED, `failed to load ${ this.type } cape`, 503);
     }
 
     validateName(name: string): void {

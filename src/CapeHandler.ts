@@ -23,6 +23,7 @@ import * as FormData from "form-data";
 import { Requests } from "./Requests";
 import { PopularCape } from "./typings/PopularCape";
 import { ImageGuard } from "./ImageGuard";
+import { Caches, SimpleCache, Time } from "@inventivetalent/loading-cache";
 
 const config = getConfig();
 
@@ -45,6 +46,12 @@ Object.values(CapeType).forEach(async (t) => {
 const RECENT_CAPE_SECONDS = 600;
 
 export class CapeHandler {
+
+    // failed loads aren't saved, so their time is kept here to not try them again right away
+    private static readonly failedLoads: SimpleCache<string, boolean> = Caches.builder()
+        .expireAfterWrite(Time.seconds(RECENT_CAPE_SECONDS))
+        .expirationInterval(Time.minutes(1))
+        .build<string, boolean>();
 
     static playerQuery(player: string): { player: string } | { lowerPlayerName: string } {
         if (player.length < 20) { // name
@@ -75,6 +82,9 @@ export class CapeHandler {
         return capes;
     }
 
+    /**
+     * @returns the last known cape if it can't be loaded, undefined if there is none
+     */
     static async getOrLoadCape(type: CapeType, player: string): Promise<Maybe<LoadedCapeInfo>> {
         return this.loadCape(type, player, await this.findLatestCape(type, player));
     }
@@ -103,12 +113,26 @@ export class CapeHandler {
         }
         const loader = LOADERS[type];
 
-        console.log(info(`Loading ${ type } cape for ${ user.name } (${ user.uuid })`));
-
-        const extraData: Record<string, string> = {};
-        const loadedCape = await loader.fetchCape(user.name, user.uuid, extraData);
-        const imageHash = loadedCape ? hasha(loadedCape) : HAS_NO_CAPE;
-        return ImageGuard.load(imageHash, () => this.saveCape(type, user, loader, existingCape, loadedCape, imageHash, extraData));
+        const failedLoadKey = `${ type }|${ user.uuid }`;
+        if (!this.failedLoads.getIfPresent(failedLoadKey)) {
+            console.log(info(`Loading ${ type } cape for ${ user.name } (${ user.uuid })`));
+            try {
+                const extraData: Record<string, string> = {};
+                const loadedCape = await loader.fetchCape(user.name, user.uuid, extraData);
+                const imageHash = loadedCape ? hasha(loadedCape) : HAS_NO_CAPE;
+                return await ImageGuard.load(imageHash, () => this.saveCape(type, user, loader, existingCape, loadedCape, imageHash, extraData));
+            } catch (e) {
+                if (!(e instanceof CapeError) || e.code !== CapeErrorCode.LOAD_FAILED) {
+                    throw e;
+                }
+                console.warn(warn(`Failed to load ${ type } cape for ${ user.name } (${ user.uuid })`));
+                this.failedLoads.put(failedLoadKey, true);
+            }
+        }
+        return existingCape ? {
+            cape: Caching.cacheCape(existingCape),
+            changed: false
+        } : undefined;
     }
 
     private static async saveCape(type: CapeType, user: User, loader: CapeLoader, existingCape: Maybe<ICape>, loadedCape: Maybe<Buffer>, imageHash: string, extraData: Record<string, string>): Promise<LoadedCapeInfo> {
