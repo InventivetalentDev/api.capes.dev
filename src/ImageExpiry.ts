@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/node";
 import { Cape } from "./database/schemas/cape";
 import { Caching } from "./Caching";
+import { RETIRED_TYPES } from "./CapeHandler";
 import { ImageGuard } from "./ImageGuard";
 import { PopularCapes } from "./PopularCapes";
 import { Requests } from "./Requests";
@@ -65,7 +66,9 @@ export class ImageExpiry {
 
     private static cutoffs(days: Days): Cutoffs {
         const now = Math.floor(Date.now() / 1000); // cape times are in seconds
-        return Object.entries(days).map(([type, typeDays]) => ({type: type as CapeType, time: now - typeDays! * DAY_SECONDS}));
+        return Object.entries(days)
+            .filter(([type]) => !RETIRED_TYPES.includes(type as CapeType)) // their images can't be loaded again
+            .map(([type, typeDays]) => ({type: type as CapeType, time: now - typeDays! * DAY_SECONDS}));
     }
 
     /**

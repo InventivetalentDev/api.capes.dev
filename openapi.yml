@@ -282,6 +282,8 @@ paths:
             type: string
         - $ref: '#/components/parameters/userAgent'
       responses:
+        400:
+          description: Invalid player, or a type that can't be loaded (see `/types`)
         200:
           description: JSON Object containing the cape info
           content:

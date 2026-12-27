@@ -27,7 +27,7 @@ import { ImageGuard } from "./ImageGuard";
 const config = getConfig();
 
 // Providers that can't be loaded from anymore. Capes stored from them are still served
-const RETIRED_TYPES: CapeType[] = [
+export const RETIRED_TYPES: CapeType[] = [
     CapeType.SKINMC // blocks automated requests
 ];
 
