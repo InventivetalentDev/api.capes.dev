@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import { Cape } from "./database/schemas/cape";
 import { Caching } from "./Caching";
 import { ImageGuard } from "./ImageGuard";
+import { PopularCapes } from "./PopularCapes";
 import { Requests } from "./Requests";
 import { getConfig } from "./typings/Configs";
 import { CapeType } from "./typings/CapeType";
@@ -209,6 +210,7 @@ export class ImageExpiry {
     private static async markExpired(imageHash: string): Promise<void> {
         await Cape.updateMany({imageHash: imageHash}, {$set: {imageExpired: true}}).exec();
         Caching.invalidateCapeImageInfo(imageHash);
+        PopularCapes.removeImage(imageHash);
     }
 
     /**
