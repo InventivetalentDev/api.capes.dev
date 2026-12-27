@@ -104,6 +104,46 @@ components:
           type: string
           description: Link to the cape's front texture,  see [/img/{transform}/{imageHash}](#/image/getImageTransformByHash)
 
+    PopularCape:
+      type: object
+      properties:
+        type:
+          type: string
+          description: Type of the cape
+          example: "minecraft"
+        imageHash:
+          type: string
+          description: Hash of the source cape image
+        players:
+          type: number
+          description: Number of different players that have been recorded with this cape
+        animated:
+          type: boolean
+        width:
+          type: number
+          description: Width of the cape
+        height:
+          type: number
+          description: Height of the cape (this is the height of a single frame for animated capes)
+        imageUrl:
+          type: string
+          description: Link to the full cape image, a GIF if the cape is animated, see [/img/{imageHash}](#/image/getImageByHash)
+        imageUrls:
+          type: object
+          description: Direct links to the cape's front texture
+          properties:
+            still:
+              type: object
+              properties:
+                front:
+                  type: string
+            animated:
+              type: object
+              description: Only has properties if the cape is animated
+              properties:
+                front:
+                  type: string
+
   parameters:
     userAgent:
       name: User-Agent
@@ -155,6 +195,72 @@ paths:
                     description: Map of counts per type
                     additionalProperties:
                       type: number
+  /popular/{type}:
+    get:
+      tags:
+        - cape
+      summary: Get the most used capes
+      description: Capes that at least `minPlayers` different players have been recorded with (now or in the past), sorted by number of players. Updated every few hours
+      operationId: getPopularCapes
+      parameters:
+        - in: path
+          name: type
+          description: (optional) Only return capes of this type. The same image can be listed once per type
+          required: true  # Swagger doesn't support optional path params ._.
+          schema:
+            type: string
+        - in: query
+          name: limit
+          description: Maximum number of capes to return
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 500
+        - in: query
+          name: offset
+          description: Number of capes to skip
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - $ref: '#/components/parameters/userAgent'
+      responses:
+        200:
+          description: Popular capes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    description: "Either 'all' or the requested type"
+                    example: "minecraft"
+                  minPlayers:
+                    type: number
+                    description: Number of players a cape needs to be listed
+                    example: 20
+                  total:
+                    type: number
+                    description: Number of popular capes of the requested type
+                  limit:
+                    type: number
+                  offset:
+                    type: number
+                  types:
+                    type: object
+                    description: Map of popular cape counts per type
+                    additionalProperties:
+                      type: number
+                  capes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PopularCape'
+        503:
+          description: The list hasn't been generated yet after a restart
   /load/{player}/{type}:
     get:
       tags:

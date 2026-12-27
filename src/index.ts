@@ -11,8 +11,9 @@ import { apiRequestsMiddleware } from "./util/metrics";
 import { corsMiddleware, getIp } from "./util";
 import { info, warn } from "./util/colors";
 import { CapeError } from "./typings/CapeError";
-import { statsRoute, getRoute, imgRoute, typesRoute, loadRoute, historyRoute } from "./routes";
+import { statsRoute, getRoute, imgRoute, typesRoute, loadRoute, historyRoute, popularRoute } from "./routes";
 import connectToMongo from "./database";
+import { PopularCapes } from "./PopularCapes";
 import { ImageExpiry } from "./ImageExpiry";
 import * as bodyParser from "body-parser";
 import { Puller } from "express-git-puller";
@@ -97,6 +98,7 @@ async function init() {
     {
         console.log("Connecting to database")
         await connectToMongo(config);
+        PopularCapes.start();
         ImageExpiry.start();
     }
 
@@ -119,6 +121,7 @@ async function init() {
         getRoute.register(app);
         imgRoute.register(app);
         historyRoute.register(app);
+        popularRoute.register(app);
         loadRoute.register(app);
 
     }
