@@ -1,5 +1,5 @@
 import { Application, Request, Response } from "express";
-import { CapeHandler, SUPPORTED_TYPES } from "../CapeHandler";
+import { CapeHandler, STORED_TYPES } from "../CapeHandler";
 import { Cape } from "../database/schemas/cape";
 import { HAS_NO_CAPE } from "../util";
 import { CapeInfo } from "../typings/CapeInfo";
@@ -19,8 +19,8 @@ export const register = (app: Application) => {
         }
         player = player.replace(/-/g, "").toLowerCase();
 
-        if (type !== "all" && !SUPPORTED_TYPES.includes(type)) {
-            res.status(400).json({ error: type + " is not supported. (" + SUPPORTED_TYPES + ")" })
+        if (type !== "all" && !STORED_TYPES.includes(type)) {
+            res.status(400).json({ error: type + " is not supported. (" + STORED_TYPES + ")" })
             return;
         }
 
