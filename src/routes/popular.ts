@@ -6,6 +6,11 @@ const DEFAULT_POPULAR_LIMIT = 100;
 const MAX_POPULAR_LIMIT = 500;
 const POPULAR_MAX_AGE_SECONDS = 30 * 60;
 
+// query values can also be arrays or objects, e.g. ?limit[a]=1
+function parseNumber(value: unknown): number {
+    return typeof value === "string" ? parseInt(value) : NaN;
+}
+
 export const register = (app: Application) => {
 
     app.get("/popular/:type?", async function (req: Request, res: Response) {
@@ -22,8 +27,8 @@ export const register = (app: Application) => {
             return;
         }
 
-        const limit = Math.min(Math.max(parseInt(req.query["limit"] as string) || DEFAULT_POPULAR_LIMIT, 1), MAX_POPULAR_LIMIT);
-        const offset = Math.max(parseInt(req.query["offset"] as string) || 0, 0);
+        const limit = Math.min(Math.max(parseNumber(req.query["limit"]) || DEFAULT_POPULAR_LIMIT, 1), MAX_POPULAR_LIMIT);
+        const offset = Math.min(Math.max(parseNumber(req.query["offset"]) || 0, 0), Number.MAX_SAFE_INTEGER);
 
         const types: { [s: string]: number } = {};
         for (const cape of popular) {
