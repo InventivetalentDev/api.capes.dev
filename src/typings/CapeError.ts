@@ -11,5 +11,6 @@ export class CapeError extends Error {
 }
 
 export enum CapeErrorCode {
-    INVALID_PLAYER= "invalid_player"
+    INVALID_PLAYER= "invalid_player",
+    LOAD_FAILED = "load_failed"
 }

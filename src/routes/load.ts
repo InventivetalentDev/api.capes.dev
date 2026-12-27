@@ -41,7 +41,7 @@ export const register = (app: Application) => {
 
             const capeInfo = await CapeHandler.getOrLoadCape(type as CapeType, player);
             if (!capeInfo) {
-                res.status(404).json({ error: "not found" });
+                res.status(503).json({ error: "failed to load " + type + " cape" });
             } else {
                 res.json(CapeHandler.makeCapeInfo(capeInfo.cape, true, capeInfo.changed));
             }

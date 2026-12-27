@@ -23,6 +23,7 @@ import * as FormData from "form-data";
 import { Requests } from "./Requests";
 import { PopularCape } from "./typings/PopularCape";
 import { ImageGuard } from "./ImageGuard";
+import { Caches, SimpleCache, Time } from "@inventivetalent/loading-cache";
 
 const config = getConfig();
 
@@ -61,6 +62,13 @@ const RECENT_CAPE_SECONDS = 600;
 
 export class CapeHandler {
 
+    // failed loads aren't saved, so they are kept here to not try them again right away
+    // requested type and player -> uuid the player had
+    private static readonly failedLoads: SimpleCache<string, string> = Caches.builder()
+        .expireAfterWrite(Time.seconds(RECENT_CAPE_SECONDS))
+        .expirationInterval(Time.minutes(1))
+        .build<string, string>();
+
     static playerQuery(player: string): { player: string } | { lowerPlayerName: string } {
         if (player.length < 20) { // name
             return {lowerPlayerName: player.toLowerCase()};
@@ -90,6 +98,9 @@ export class CapeHandler {
         return capes;
     }
 
+    /**
+     * @returns the last known cape if it can't be loaded, undefined if there is none
+     */
     static async getOrLoadCape(type: CapeType, player: string): Promise<Maybe<LoadedCapeInfo>> {
         return this.loadCape(type, player, await this.findLatestCape(type, player));
     }
@@ -109,21 +120,40 @@ export class CapeHandler {
             }
         }
 
-        const user = await Caching.getUser(player);
-        if (!user || !user.valid || !user.uuid || !user.name) {
-            throw new CapeError(CapeErrorCode.INVALID_PLAYER, "player not found", 404);
-        }
-        if (!SUPPORTED_TYPES.includes(type)) {
-            throw new Error("invalid cape type");
-        }
-        const loader = LOADERS[type];
+        const failedLoadKey = `${ type }|${ player }`;
+        let uuid = this.failedLoads.getIfPresent(failedLoadKey);
+        if (!uuid) {
+            const user = await Caching.getUser(player);
+            if (!user || !user.valid || !user.uuid || !user.name) {
+                throw new CapeError(CapeErrorCode.INVALID_PLAYER, "player not found", 404);
+            }
+            if (!SUPPORTED_TYPES.includes(type)) {
+                throw new Error("invalid cape type");
+            }
+            const loader = LOADERS[type];
 
-        console.log(info(`Loading ${ type } cape for ${ user.name } (${ user.uuid })`));
+            console.log(info(`Loading ${ type } cape for ${ user.name } (${ user.uuid })`));
+            try {
+                const extraData: Record<string, string> = {};
+                const loadedCape = await loader.fetchCape(user.name, user.uuid, extraData);
+                const imageHash = loadedCape ? hasha(loadedCape) : HAS_NO_CAPE;
+                return await ImageGuard.load(imageHash, () => this.saveCape(type, user, loader, existingCape, loadedCape, imageHash, extraData));
+            } catch (e) {
+                if (!(e instanceof CapeError) || e.code !== CapeErrorCode.LOAD_FAILED) {
+                    throw e;
+                }
+                console.warn(warn(`Failed to load ${ type } cape for ${ user.name } (${ user.uuid })`));
+                uuid = user.uuid;
+                this.failedLoads.put(failedLoadKey, uuid);
+            }
+        }
 
-        const extraData: Record<string, string> = {};
-        const loadedCape = await loader.fetchCape(user.name, user.uuid, extraData);
-        const imageHash = loadedCape ? hasha(loadedCape) : HAS_NO_CAPE;
-        return ImageGuard.load(imageHash, () => this.saveCape(type, user, loader, existingCape, loadedCape, imageHash, extraData));
+        // existingCape can belong to a previous owner of the name, or have changed since it was read
+        const lastCape = await this.findLatestCape(type, uuid);
+        return lastCape ? {
+            cape: Caching.cacheCape(lastCape),
+            changed: false
+        } : undefined;
     }
 
     private static async saveCape(type: CapeType, user: User, loader: CapeLoader, existingCape: Maybe<ICape>, loadedCape: Maybe<Buffer>, imageHash: string, extraData: Record<string, string>): Promise<LoadedCapeInfo> {
@@ -205,15 +235,16 @@ export class CapeHandler {
      */
     private static async uploadCapeImages(imageHash: string, type: CapeType, user: User, loader: CapeLoader, image: Buffer, size: Size): Promise<{ cdn?: string, uploaded: boolean, animationFrames: number, frameDelay: number }> {
         let animationFrames = -1;
-        console.log(debug(`Uploading base ${ imageHash }...`));
-        const cdnUpload = await this.uploadImage(imageHash, type, image, undefined, {type: type});
-        console.log(debug(`Uploaded base ${ imageHash } to ${ cdnUpload }`));
-        let animatedUploaded = true;
+        // these can fail, so get them before anything is uploaded
         const frameDelay = await loader.frameDelay(user.uuid, user.name);
         const isAnimated = loader.supportsAnimation && await loader.isAnimated(size.width, size.height, user.uuid!, user.name!);
         const coordinates = await loader.coordinates(isAnimated, user.uuid, user.name);
         const aspectRatio = await loader.aspectRatio(isAnimated, user.uuid, user.name);
         const dynamicCoordinates = loader.dynamicCoordinates;
+        console.log(debug(`Uploading base ${ imageHash }...`));
+        const cdnUpload = await this.uploadImage(imageHash, type, image, undefined, {type: type});
+        console.log(debug(`Uploaded base ${ imageHash } to ${ cdnUpload }`));
+        let animatedUploaded = true;
         if (isAnimated) {
             console.log(debug(`Type supports animation, handling animated cape`));
             animatedUploaded = await this.handleAnimatedCape(imageHash, type, aspectRatio, dynamicCoordinates, size, frameDelay, coordinates, image, frames => {

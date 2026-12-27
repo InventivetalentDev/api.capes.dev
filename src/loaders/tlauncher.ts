@@ -1,4 +1,3 @@
-import { captureUpstreamError } from "../util/sentry";
 import { CapeLoader } from "./CapeLoader";
 import { addDashesToUuid, Maybe } from "../util";
 import { Caching } from "../Caching";
@@ -31,15 +30,12 @@ export default class TlauncherCapeLoader extends CapeLoader {
             method: "GET",
             url: `http://auth.tlauncher.org/skin/profile/texture/login/${ name }`
         }).then(response => {
-            let profile = response?.data;
+            let profile = response.data;
             if (profile && profile.CAPE) {
                 return profile as TlauncherCapeData;
             }
             return undefined;
-        }).catch(err => {
-            captureUpstreamError(err, "cape:tlauncher");
-            return undefined;
-        })
+        }).catch(err => this.handleRequestError(err))
     }
 
     get supportsAnimation(): boolean {

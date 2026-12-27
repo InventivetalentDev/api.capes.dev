@@ -290,11 +290,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cape'
+        503:
+          description: The lookup failed and there is no earlier result of this type for the player
   /load/{player}:
     get:
       tags:
         - player
       summary: Load all available cape types for a player
+      description: If a cape provider can't be reached, its last known cape is returned. Types without one are left out
       operationId: loadPlayer
       parameters:
         - in: path

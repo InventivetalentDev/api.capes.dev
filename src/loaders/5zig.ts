@@ -1,4 +1,3 @@
-import { captureUpstreamError } from "../util/sentry";
 import { CapeLoader } from "./CapeLoader";
 import { addDashesToUuid, Maybe } from "../util";
 import { Caching } from "../Caching";
@@ -18,15 +17,12 @@ export default class FivezigCapeLoader extends CapeLoader {
             method: "GET",
             url: `https://textures.5zigreborn.eu/profile/${ uuid }`
         }).then(response => {
-            let profile = response?.data;
+            let profile = response.data;
             if (profile && profile.d) {
                 return Buffer.from(profile.d, 'base64');
             }
             return undefined;
-        }).catch(err => {
-            captureUpstreamError(err, "cape:5zig");
-            return undefined;
-        })
+        }).catch(err => this.handleRequestError(err))
     }
 
 
