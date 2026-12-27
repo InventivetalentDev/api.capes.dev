@@ -242,7 +242,7 @@ paths:
                   minPlayers:
                     type: number
                     description: Number of players a cape needs to be listed
-                    example: 20
+                    example: 200
                   total:
                     type: number
                     description: Number of popular capes of the requested type
