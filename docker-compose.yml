@@ -5,5 +5,10 @@ services:
     init: true
     env_file: .env
     network_mode: host
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     ports:
       - "${PORT:-3026}:${PORT:-3026}"

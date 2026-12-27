@@ -17,7 +17,8 @@ export const register = (app: Application) => {
         player = player.replace(/-/g, "").toLowerCase();
 
         let userAgent = req.header("user-agent");
-        console.log(`load request for ${ player } ${ type } from ${ userAgent }`)
+        let ip = req.ip;
+        console.log(`load request for ${ player } ${ type } from ${ userAgent } ${ ip }`)
 
         if (type === "all") {
             let capes: Maybe<LoadedCapeInfo>[] = await CapeHandler.getOrLoadCapes(SUPPORTED_TYPES as CapeType[], player);
