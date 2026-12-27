@@ -69,14 +69,14 @@ export class PopularCapes {
         const capes: PopularCape[] = [];
         // one at a time to keep the load on the database low
         for (const {_id: image} of candidates) {
+            const cape = await Cape.findOne({...image, imageExpired: {$ne: true}}).lean<ICape>().exec();
+            if (!cape) continue; // the image isn't stored anymore
             const [result] = await Cape.aggregate<{ players: number }>([
                 {$match: image},
                 {$group: {_id: "$player"}},
                 {$count: "players"}
             ]).allowDiskUse(true).exec();
             if (!result || result.players < MIN_PLAYERS) continue;
-            const cape = await Cape.findOne(image).lean<ICape>().exec();
-            if (!cape) continue;
             capes.push(await CapeHandler.makePopularCape(cape, result.players));
         }
         return capes.sort((a, b) => b.players - a.players);
