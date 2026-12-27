@@ -21,6 +21,7 @@ import exp = require("constants");
 import { Buffer } from "node:buffer";
 import * as FormData from "form-data";
 import { Requests } from "./Requests";
+import { ImageGuard } from "./ImageGuard";
 
 const config = getConfig();
 
@@ -105,8 +106,12 @@ export class CapeHandler {
 
         const extraData: Record<string, string> = {};
         const loadedCape = await loader.fetchCape(user.name, user.uuid, extraData);
-        const time = Math.floor(Date.now() / 1000);
         const imageHash = loadedCape ? hasha(loadedCape) : HAS_NO_CAPE;
+        return ImageGuard.load(imageHash, () => this.saveCape(type, user, loader, existingCape, loadedCape, imageHash, extraData));
+    }
+
+    private static async saveCape(type: CapeType, user: User, loader: CapeLoader, existingCape: Maybe<ICape>, loadedCape: Maybe<Buffer>, imageHash: string, extraData: Record<string, string>): Promise<LoadedCapeInfo> {
+        const time = Math.floor(Date.now() / 1000);
         if (existingCape && imageHash === existingCape.imageHash) {
             console.log(debug(`Updating time of existing ${ type } cape for ${ user.uuid } (${ existingCape.hash })`));
             const set: Partial<ICape> = {
@@ -126,41 +131,30 @@ export class CapeHandler {
                 set.views = 2;
             }
             const updatedCape = await Cape.findOneAndUpdate({hash: existingCape.hash}, update, {new: true}).lean<ICape>().exec();
+            // existingCape was read before fetching the image, which may have expired since then
+            if (loadedCape && updatedCape?.imageExpired) {
+                const {uploaded, animationFrames} = await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, bufferImageSize(loadedCape));
+                if (uploaded && (animationFrames > 0 || !updatedCape.animated)) {
+                    delete updatedCape.imageExpired;
+                }
+            }
             return {
                 cape: Caching.cacheCape(updatedCape || {...existingCape, ...set}),
                 changed: false
             };
         } else {
-            const capeHash = this.capeHash(imageHash, user.uuid, type, time);
+            const capeHash = this.capeHash(imageHash, user.uuid!, type, time);
             const capeSizeAndType = loadedCape ? bufferImageSize(loadedCape) : {width: 0, height: 0, type: ""};
 
             console.log(info(`Saving new ${ type } cape for ${ user.name } (${ capeHash } ${ capeSizeAndType.width }x${ capeSizeAndType.height })`));
-            let animationFrames = -1;
-            const frameDelay = await loader.frameDelay(user.uuid, user.name);
-            let cdn = undefined;
-            if (loadedCape) {
-                console.log(debug(`Uploading base ${ imageHash }...`));
-                const cdnUpload = await this.uploadImage(imageHash, type, loadedCape, undefined, {type: type});
-                console.log(debug(`Uploaded base ${ imageHash } to ${ cdnUpload }`));
-                if (cdnUpload) {
-                    cdn = cdnUpload;
-                }
-                const isAnimated = loader.supportsAnimation && await loader.isAnimated(capeSizeAndType.width, capeSizeAndType.height, user.uuid, user.name);
-                const coordinates = await loader.coordinates(isAnimated, user.uuid, user.name);
-                const aspectRatio = await loader.aspectRatio(isAnimated, user.uuid, user.name);
-                const dynamicCoordinates = loader.dynamicCoordinates;
-                if (isAnimated) {
-                    console.log(debug(`Type supports animation, handling animated cape`));
-                    await this.handleAnimatedCape(imageHash, type, aspectRatio, dynamicCoordinates, capeSizeAndType, frameDelay, coordinates, loadedCape, frames => {
-                        animationFrames = frames;
-                    })
-                }
-            }
+            const {cdn, uploaded, animationFrames, frameDelay} = loadedCape
+                ? await this.uploadCapeImages(imageHash, type, user, loader, loadedCape, capeSizeAndType)
+                : {cdn: undefined, uploaded: true, animationFrames: -1, frameDelay: -1};
             const cape = new Cape(<ICapeDocument>{
                 hash: capeHash,
-                player: user.uuid.toLowerCase(),
+                player: user.uuid!.toLowerCase(),
                 playerName: user.name,
-                lowerPlayerName: user.name.toLowerCase(),
+                lowerPlayerName: user.name!.toLowerCase(),
                 type: type,
                 time: time,
                 firstTime: time,
@@ -170,6 +164,10 @@ export class CapeHandler {
                 height: capeSizeAndType.height || 0,
                 cdn: cdn
             });
+            if (!uploaded && !await this.isImageStored(imageHash, animationFrames > 0)) {
+                // makes the next load try the upload again
+                cape.imageExpired = true;
+            }
             if (animationFrames > 0) {
                 cape.animationFrames = animationFrames;
                 cape.frameDelay = frameDelay;
@@ -185,7 +183,56 @@ export class CapeHandler {
         }
     }
 
-    static async handleAnimatedCape(name: string, type: CapeType, expectedAspectRatio: number, dynamicCoordinates: boolean, actualSize: Size, frameDelay: number, transforms: Transforms, buffer: Buffer, framesCallback?: (heightMultiplier: number) => void): Promise<void> {
+    /**
+     * Uploads the base image and, for animated capes, the animation.
+     * Once they are stored, capes sharing them are no longer marked as expired.
+     */
+    private static async uploadCapeImages(imageHash: string, type: CapeType, user: User, loader: CapeLoader, image: Buffer, size: Size): Promise<{ cdn?: string, uploaded: boolean, animationFrames: number, frameDelay: number }> {
+        let animationFrames = -1;
+        console.log(debug(`Uploading base ${ imageHash }...`));
+        const cdnUpload = await this.uploadImage(imageHash, type, image, undefined, {type: type});
+        console.log(debug(`Uploaded base ${ imageHash } to ${ cdnUpload }`));
+        let animatedUploaded = true;
+        const frameDelay = await loader.frameDelay(user.uuid, user.name);
+        const isAnimated = loader.supportsAnimation && await loader.isAnimated(size.width, size.height, user.uuid!, user.name!);
+        const coordinates = await loader.coordinates(isAnimated, user.uuid, user.name);
+        const aspectRatio = await loader.aspectRatio(isAnimated, user.uuid, user.name);
+        const dynamicCoordinates = loader.dynamicCoordinates;
+        if (isAnimated) {
+            console.log(debug(`Type supports animation, handling animated cape`));
+            animatedUploaded = await this.handleAnimatedCape(imageHash, type, aspectRatio, dynamicCoordinates, size, frameDelay, coordinates, image, frames => {
+                animationFrames = frames;
+            })
+        }
+        const uploaded = !!cdnUpload && animatedUploaded;
+        if (uploaded) {
+            const restored: any = {imageHash: imageHash, imageExpired: true};
+            if (animationFrames <= 0) {
+                // the same image can be animated for another type, which still needs its animation
+                restored.animated = {$ne: true};
+            }
+            await Cape.updateMany(restored, {$unset: {imageExpired: 1}, $set: {cdn: cdnUpload}}).exec();
+            Caching.invalidateCapeImageInfo(imageHash);
+        }
+        return {cdn: cdnUpload || undefined, uploaded: uploaded, animationFrames: animationFrames, frameDelay: frameDelay};
+    }
+
+    /**
+     * Whether another cape has already stored the image. Without cdn, its upload may have failed.
+     */
+    private static async isImageStored(imageHash: string, animated: boolean): Promise<boolean> {
+        const query: any = {imageHash: imageHash, cdn: "cloudflare", imageExpired: {$ne: true}};
+        if (animated) {
+            // capes that aren't animated only store the base image
+            query.animated = true;
+        }
+        return !!await Cape.exists(query).exec();
+    }
+
+    /**
+     * @returns false if there is an animation that could not be uploaded
+     */
+    static async handleAnimatedCape(name: string, type: CapeType, expectedAspectRatio: number, dynamicCoordinates: boolean, actualSize: Size, frameDelay: number, transforms: Transforms, buffer: Buffer, framesCallback?: (heightMultiplier: number) => void): Promise<boolean> {
         let actualAspectRatio = actualSize.width / actualSize.height;
         let expectedHeight = actualSize.width / expectedAspectRatio;
         let actualHeightMultiplier = actualSize.height / expectedHeight;
@@ -204,7 +251,9 @@ export class CapeHandler {
             console.log(debug(`Uploading animated ${ name }...`));
             const cdnUpload = await this.uploadImage(name, type, animatedBuffer, "animated", meta);
             console.log(debug(`Uploaded animated ${ name } to ${ cdnUpload }`));
+            return !!cdnUpload;
         }
+        return true;
     }
 
     static async makeAnimatedImage(name: string, type: CapeType, actualSize: Size, expectedHeight: number, frameCount: number, frameDelay: number, buffer: Buffer, firstFrameCallback?: (buffer: Buffer) => void): Promise<Buffer> {
@@ -289,6 +338,10 @@ export class CapeHandler {
             });
             return true;
         } catch (e) {
+            if (e.response?.status === 409) {
+                // ids are derived from the image content, so the same image is already stored
+                return true;
+            }
             if (e.response) {
                 console.log(e.response.data)
                 console.log(e.response.errors);
@@ -364,6 +417,7 @@ export class CapeHandler {
 
     static makeCapeInfo(cape: ICape, message: boolean = false, changed: boolean = false): CapeInfo | any {
         let hasNoCape = cape.imageHash === HAS_NO_CAPE;
+        let hasImage = !hasNoCape && !cape.imageExpired;
         let json: CapeInfo | any = {
             hash: cape.hash,
             player: cape.player,
@@ -379,11 +433,17 @@ export class CapeHandler {
             exists: !hasNoCape,
             imageHash: hasNoCape ? null : cape.imageHash,
             capeUrl: hasNoCape ? null : ("https://api.capes.dev/get/" + cape.hash),
-            imageUrl: hasNoCape ? null : ("https://api.capes.dev/img/" + cape.imageHash) // deprecated
+            imageUrl: hasImage ? ("https://api.capes.dev/img/" + cape.imageHash) : null // deprecated
         };
-        if (!hasNoCape) {
+        if (!hasNoCape && cape.animated) {
+            json.animationFrames = cape.animationFrames;
+        }
+        if (!hasNoCape && cape.imageExpired) {
+            json.imageExpired = true;
+            json.imageUrls = {base: {}, still: {}, animated: {}};
+        }
+        if (hasImage) {
             if (cape.animated) {
-                json.animationFrames = cape.animationFrames;
                 json.stillImageUrl = "https://api.capes.dev/img/" + cape.imageHash + "?still"; // deprecated
                 json.animatedImageUrl = "https://api.capes.dev/img/" + cape.imageHash + "?animated"; // deprecated
             } else {
