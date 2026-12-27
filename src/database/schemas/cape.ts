@@ -1,7 +1,7 @@
 import { model, Schema } from "mongoose";
 import { ICape, ICapeDocument, ICapeModel } from "../../typings/ICapeDocument";
 import { CapeType } from "../../typings/CapeType";
-import { Maybe } from "../../util";
+import { HAS_NO_CAPE, Maybe } from "../../util";
 
 
 export const CapeSchema: Schema<ICapeDocument, ICapeModel> = new Schema({
@@ -61,11 +61,13 @@ export const CapeSchema: Schema<ICapeDocument, ICapeModel> = new Schema({
 });
 
 // player/lowerPlayerName + type + time serve the latest-cape and history lookups without an in-memory sort,
-// type + imageHash lets the stats count capes per type from the index alone,
-// player after that does the same for counting the players of an image
+// type + imageHash lets the stats count capes per type from the index alone
 CapeSchema.index({ player: 1, type: 1, time: -1 });
 CapeSchema.index({ lowerPlayerName: 1, type: 1, time: -1 });
-CapeSchema.index({ type: 1, imageHash: 1, player: 1 });
+CapeSchema.index({ type: 1, imageHash: 1 });
+// lets the popular capes count the players of an image without fetching the documents.
+// Image hashes are hex, so they all sort before HAS_NO_CAPE. This leaves out the records without a cape, which are most of the collection
+CapeSchema.index({ type: 1, imageHash: 1, player: 1 }, { partialFilterExpression: { imageHash: { $lt: HAS_NO_CAPE } } });
 // has every field the image expiry reads, so it can group all capes by image without fetching the documents
 CapeSchema.index({ imageHash: 1, type: 1, time: 1, imageExpired: 1, animated: 1 });
 // only contains expired capes, so restoring an image doesn't read every cape that shares it.

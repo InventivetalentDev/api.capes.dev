@@ -57,12 +57,12 @@ export class PopularCapes {
     private static async query(): Promise<PopularCape[]> {
         // A player can have many records of the same image, so this only narrows down which images to count players for
         const candidates: { _id: { type: CapeType, imageHash: string } }[] = await Cape.aggregate([
-            {$match: {type: {$in: Object.values(CapeType)}, imageHash: {$nin: [HAS_NO_CAPE, ...PLACEHOLDER_IMAGES]}}},
+            {$match: {type: {$in: Object.values(CapeType)}, imageHash: {$lt: HAS_NO_CAPE, $nin: PLACEHOLDER_IMAGES}}},
             {$group: {_id: {type: "$type", imageHash: "$imageHash"}, records: {$sum: 1}}},
             {$match: {records: {$gte: MIN_PLAYERS}}},
             {$project: {_id: 1}}
         ])
-            // mongo otherwise picks the imageHash index, which has no type and so has to read every document
+            // mongo can otherwise pick an index without all the fields and read every document
             .hint({type: 1, imageHash: 1, player: 1})
             .allowDiskUse(true).exec();
 
