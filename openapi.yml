@@ -159,10 +159,10 @@ paths:
         - info
       parameters:
         - $ref: '#/components/parameters/userAgent'
-      summary: Get a list of supported cape types
+      summary: Get a list of cape types that can be loaded
       responses:
         200:
-          description: JSON Array of supported cape types
+          description: JSON Array of cape types that can be loaded
           content:
             application/json:
               schema:
@@ -282,6 +282,8 @@ paths:
             type: string
         - $ref: '#/components/parameters/userAgent'
       responses:
+        400:
+          description: Invalid player, or a type that can't be loaded (see `/types`)
         200:
           description: JSON Object containing the cape info
           content:
@@ -326,7 +328,7 @@ paths:
             type: string
         - in: path
           name: type
-          description: (optional) Type to check
+          description: (optional) Type to check. Also accepts `skinmc`, which can no longer be loaded
           required: true  # Swagger doesn't support optional path params ._.
           schema:
             type: string
