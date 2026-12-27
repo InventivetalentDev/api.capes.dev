@@ -1,5 +1,5 @@
 import { Application, Request, Response } from "express";
-import { SUPPORTED_TYPES } from "../CapeHandler";
+import { STORED_TYPES } from "../CapeHandler";
 import { MIN_PLAYERS, PopularCapes } from "../PopularCapes";
 
 const DEFAULT_POPULAR_LIMIT = 100;
@@ -15,8 +15,8 @@ export const register = (app: Application) => {
 
     app.get("/popular/:type?", async function (req: Request, res: Response) {
         const type = (req.params["type"] || "all").toLowerCase();
-        if (type !== "all" && !SUPPORTED_TYPES.includes(type)) {
-            res.status(400).json({ error: type + " is not supported. (" + SUPPORTED_TYPES + ")" });
+        if (type !== "all" && !STORED_TYPES.includes(type)) {
+            res.status(400).json({ error: type + " is not supported. (" + STORED_TYPES + ")" });
             return;
         }
 

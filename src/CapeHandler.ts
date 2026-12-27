@@ -26,6 +26,19 @@ import { ImageGuard } from "./ImageGuard";
 
 const config = getConfig();
 
+// Providers that can't be loaded from anymore. Capes stored from them are still served
+const RETIRED_TYPES: CapeType[] = [
+    CapeType.SKINMC // blocks automated requests
+];
+
+/**
+ * Types that can have stored capes, including retired ones
+ */
+export const STORED_TYPES: string[] = Object.values(CapeType);
+
+/**
+ * Types that can be loaded
+ */
 export const SUPPORTED_TYPES: string[] = [];
 
 export const LOADERS: { [t: string]: CapeLoader } = {};
@@ -33,7 +46,9 @@ Object.values(CapeType).forEach(async (t) => {
     try {
         let loader = await import(`${ __dirname }/loaders/${ t }`);
         LOADERS[t] = new loader.default() as CapeLoader;
-        SUPPORTED_TYPES.push(t as CapeType);
+        if (!RETIRED_TYPES.includes(t)) {
+            SUPPORTED_TYPES.push(t);
+        }
     } catch (e) {
         console.warn(warn(`Failed to init cape loader ${ t }`));
         console.warn(e);
@@ -98,7 +113,7 @@ export class CapeHandler {
         if (!user || !user.valid || !user.uuid || !user.name) {
             throw new CapeError(CapeErrorCode.INVALID_PLAYER, "player not found", 404);
         }
-        if (!(type in LOADERS)) {
+        if (!SUPPORTED_TYPES.includes(type)) {
             throw new Error("invalid cape type");
         }
         const loader = LOADERS[type];
