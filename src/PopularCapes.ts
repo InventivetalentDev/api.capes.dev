@@ -79,7 +79,8 @@ export class PopularCapes {
             if (!result || result.players < MIN_PLAYERS) continue;
             capes.push(await CapeHandler.makePopularCape(cape, result.players));
         }
-        return capes.sort((a, b) => b.players - a.players);
+        // type and image as tie-breakers, so capes with the same number of players don't move between pages on a refresh
+        return capes.sort((a, b) => b.players - a.players || a.type.localeCompare(b.type) || a.imageHash.localeCompare(b.imageHash));
     }
 
 }
