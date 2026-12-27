@@ -40,8 +40,9 @@ export class PopularCapes {
         if (this.refreshing) return;
         this.refreshing = true;
         try {
-            // resolves once the indexes are built, without them the queries would read every cape document
-            await Cape.init();
+            // Waits for the index the queries need, does nothing if it already exists.
+            // Not Cape.init(), which keeps failing until a restart if the first build failed
+            await Cape.createIndexes();
             const start = Date.now();
             this.capes = await this.query();
             console.log(`popular capes query found ${ this.capes.length } capes, took ${ (Date.now() - start) / 1000 }s`);
