@@ -54,8 +54,10 @@ export class ImageExpiry {
     static async run(): Promise<void> {
         const {days, deleteLimit} = config.imageExpiry;
         if (deleteLimit > 0) {
+            console.log(info(`Image expiry: looking for up to ${ deleteLimit } images to delete with ${ JSON.stringify(days) }`));
             await this.deleteExpired(this.cutoffs(days), deleteLimit);
         } else {
+            console.log(info(`Image expiry dry run: counting images with ${ JSON.stringify(days) }, results are logged when the count is done`));
             await this.logExpired(days);
         }
     }
