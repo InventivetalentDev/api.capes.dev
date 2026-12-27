@@ -127,7 +127,7 @@ components:
           description: Height of the cape (this is the height of a single frame for animated capes)
         imageUrl:
           type: string
-          description: Direct link to the cape source image, see [/img/{imageHash}](#/image/getImageByHash)
+          description: Link to the full cape image, a GIF if the cape is animated, see [/img/{imageHash}](#/image/getImageByHash)
         imageUrls:
           type: object
           description: Direct links to the cape's front texture
